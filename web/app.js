@@ -3,6 +3,7 @@ const FAV_KEY = "kumo_favorites";
 const FAV_BACKUP_KEY = "kumo_favorites_backup";
 const PORTFOLIO_KEY = "kumo_portfolio";
 const FILTER_KEY = "kumo_filters";
+const ANGLE_HISTORY_KEY = "kumo_angle_history_v1";
 let autosaveTimer = null;
 let suppressAutosave = false;
 let sidebarHistoryPushed = false;
@@ -25,8 +26,60 @@ const state = {
     filter: null,
     search: null,
     favorites: null,
+    angle: null,
   },
+  angleHistory: loadAngleHistory(),
+  angleStock: null,
 };
+
+function loadAngleHistory() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(ANGLE_HISTORY_KEY) || "[]");
+    return Array.isArray(rows) ? rows.filter((r) => r && r.id && r.name) : [];
+  } catch (_) { return []; }
+}
+
+function saveAngleHistory() {
+  localStorage.setItem(ANGLE_HISTORY_KEY, JSON.stringify(state.angleHistory));
+}
+
+function renderAngleHistory() {
+  const host = $("angle-history");
+  if (!host) return;
+  const rows = state.angleHistory;
+  $("angle-count").textContent = `${rows.length}개`;
+  $("angle-empty").hidden = rows.length > 0;
+  host.innerHTML = rows.map((r) => `<div class="angle-history-row${r.starred ? " starred" : ""}">
+    <span class="angle-kind">${r.type === "stock" ? "주식" : "코인"}</span>
+    <span class="angle-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</span>
+    <span>${Number(r.drop).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%</span>
+    <span>${Number(r.days).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}일</span>
+    <span class="angle-slope">${Number(r.slope).toFixed(4)}</span>
+    <span>${Number(r.angle).toFixed(2)}°</span>
+    <span class="angle-row-actions"><i class="angle-dot ${r.quality}" title="${r.quality === "good" ? "좋음" : r.quality === "normal" ? "보통" : "나쁨"}" aria-label="${r.quality}"></i><button type="button" class="angle-star${r.starred ? " on" : ""}" data-angle-star="${r.id}" aria-label="별표시">${r.starred ? "★" : "☆"}</button><button type="button" class="angle-delete" data-angle-delete="${r.id}" aria-label="기록 삭제">×</button></span>
+  </div>`).join("");
+}
+
+function calculateAngle() {
+  const type = document.querySelector('input[name="angle-type"]:checked')?.value || "stock";
+  const drop = Number($("angle-drop").value);
+  const days = Number($("angle-days").value);
+  const err = $("angle-error");
+  let name = type === "stock" ? state.angleStock?.label : $("angle-name").value.trim();
+  if (!name) { err.textContent = type === "stock" ? "기존 종목 목록에서 종목을 선택하세요." : "코인명을 입력하세요."; err.hidden = false; return; }
+  if (!Number.isFinite(drop) || drop <= 0 || !Number.isFinite(days) || days <= 0) { err.textContent = "낙폭과 시간을 0보다 큰 숫자로 입력하세요."; err.hidden = false; return; }
+  err.hidden = true;
+  const slope = drop / days;
+  const angle = Math.atan(slope) * 180 / Math.PI;
+  const goodMax = type === "stock" ? 0.1 : 0.2;
+  const badFrom = type === "stock" ? 0.2 : 0.3;
+  const quality = slope <= goodMax ? "good" : slope < badFrom ? "normal" : "bad";
+  state.angleHistory.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, type, name, drop, days, slope, angle, quality, starred: false, createdAt: new Date().toISOString() });
+  state.angleHistory = state.angleHistory.slice(0, 500);
+  saveAngleHistory();
+  renderAngleHistory();
+  setStatus(`기본기울기 ${slope.toFixed(4)} · 직관적 각도 ${angle.toFixed(2)}°`);
+}
 
 function $(id) {
   return document.getElementById(id);
@@ -2186,6 +2239,7 @@ function setMode(mode) {
   // 진행 중 조회 결과를 무시하도록 무효화
   state.screenReqId = (state.screenReqId || 0) + 1;
   state.mode = mode;
+  $("main-title").textContent = mode === "angle" ? "각도계산기" : mode === "search" ? "종목 검색" : mode === "favorites" ? "즐겨찾기" : "종목 스크리너";
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
@@ -2193,7 +2247,18 @@ function setMode(mode) {
   $("panel-search").hidden = mode !== "search";
   $("panel-filter").hidden = mode !== "filter";
   $("panel-favorites").hidden = mode !== "favorites";
+  $("panel-angle").hidden = mode !== "angle";
   $("filter-actions").hidden = mode !== "filter";
+  $("angle-view").hidden = mode !== "angle";
+  $("list-head").hidden = mode === "angle";
+  $("list-body").hidden = mode === "angle";
+  $("cards-body").hidden = mode === "angle";
+  if (mode === "angle") {
+    renderAngleHistory();
+    setStatus("낙폭과 시간을 입력해 기울기를 계산하세요.");
+    if (isMobileLayout()) closeSidebar();
+    return;
+  }
 
   if (mode === "favorites") {
     if (!isPortfolioLoggedIn()) {
@@ -2222,6 +2287,55 @@ function wireEvents() {
   wireChartPreview();
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => setMode(btn.dataset.mode));
+  });
+
+  $("btn-angle-calc").addEventListener("click", calculateAngle);
+  ["angle-drop", "angle-days"].forEach((id) => $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") calculateAngle(); }));
+  document.querySelectorAll('input[name="angle-type"]').forEach((el) => el.addEventListener("change", () => {
+    const stock = document.querySelector('input[name="angle-type"]:checked').value === "stock";
+    $("angle-name").placeholder = stock ? "종목명 또는 코드 검색" : "예: 비트코인, BTC";
+    $("angle-name").value = "";
+    $("angle-picked").textContent = "";
+    $("angle-suggest").hidden = true;
+    $("angle-suggest").innerHTML = "";
+    state.angleStock = null;
+  }));
+  let angleSuggestTimer = null;
+  $("angle-name").addEventListener("input", () => {
+    state.angleStock = null;
+    $("angle-picked").textContent = "";
+    const q = $("angle-name").value.trim();
+    const isStock = document.querySelector('input[name="angle-type"]:checked').value === "stock";
+    clearTimeout(angleSuggestTimer);
+    if (!isStock || !q) { $("angle-suggest").hidden = true; return; }
+    angleSuggestTimer = setTimeout(async () => {
+      try {
+        const data = await api(`/api/stocks?q=${encodeURIComponent(q)}&limit=20`);
+        const box = $("angle-suggest");
+        box.innerHTML = (data.items || []).map((it) => `<li data-code="${escapeHtml(it.stock_code)}" data-label="${escapeHtml(it.label)}">${escapeHtml(it.label)} · ${escapeHtml(it.market)}</li>`).join("");
+        box.hidden = !box.innerHTML;
+      } catch (_) { $("angle-suggest").hidden = true; }
+    }, 180);
+  });
+  $("angle-suggest").addEventListener("click", (e) => {
+    const li = e.target.closest("li[data-code]");
+    if (!li) return;
+    state.angleStock = { code: li.dataset.code, label: li.dataset.label };
+    $("angle-name").value = li.dataset.label;
+    $("angle-picked").textContent = `선택: ${li.dataset.label}`;
+    $("angle-suggest").hidden = true;
+  });
+  $("angle-history").addEventListener("click", (e) => {
+    const star = e.target.closest("[data-angle-star]");
+    const del = e.target.closest("[data-angle-delete]");
+    if (star) {
+      const row = state.angleHistory.find((r) => r.id === star.dataset.angleStar);
+      if (row) row.starred = !row.starred;
+    } else if (del) {
+      state.angleHistory = state.angleHistory.filter((r) => r.id !== del.dataset.angleDelete);
+    } else return;
+    saveAngleHistory();
+    renderAngleHistory();
   });
 
   $("btn-portfolio-login")?.addEventListener("click", () => openPortfolioModal());

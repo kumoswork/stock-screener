@@ -22,6 +22,7 @@
         <button type="button" class="tab" data-mode="search">종목 검색</button>
         <button type="button" class="tab active" data-mode="filter">필터 검색</button>
         <button type="button" class="tab" data-mode="favorites">즐겨찾기</button>
+        <button type="button" class="tab" data-mode="angle">각도계산기</button>
       </nav>
 
       <div class="sidebar-body" id="sidebar-body">
@@ -55,6 +56,24 @@
           <button type="button" class="btn primary" id="btn-portfolio-login" hidden>로그인 / 만들기</button>
         </div>
 
+        <div class="panel" id="panel-angle" hidden>
+          <div class="angle-type-row" role="radiogroup" aria-label="자산 종류">
+            <label><input type="radio" name="angle-type" value="stock" checked /> 주식</label>
+            <label><input type="radio" name="angle-type" value="coin" /> 코인</label>
+          </div>
+          <label class="field-label" for="angle-name">종목명</label>
+          <input id="angle-name" type="search" placeholder="종목명 또는 코드 검색" autocomplete="off" />
+          <ul id="angle-suggest" class="suggest" hidden></ul>
+          <p id="angle-picked" class="picked muted"></p>
+          <label class="field-label" for="angle-drop">삼각형의 높이 · 낙폭 (%)</label>
+          <input id="angle-drop" type="number" min="0" step="any" placeholder="예: 30" />
+          <label class="field-label" for="angle-days">삼각형의 밑변 · 시간 (일)</label>
+          <input id="angle-days" type="number" min="0" step="any" placeholder="예: 300" />
+          <button type="button" class="btn primary angle-calc-btn" id="btn-angle-calc">각도 계산</button>
+          <p class="angle-formula muted">기본기울기 = 낙폭(%) ÷ 시간(일)</p>
+          <p class="angle-error" id="angle-error" hidden></p>
+        </div>
+
         <p class="meta-cap" id="meta-cap"></p>
       </div>
 
@@ -67,11 +86,22 @@
     <main class="main">
       <header class="main-head">
         <button type="button" class="menu-btn" id="menu-btn" aria-label="사이드바 열기" title="필터 / 검색">☰</button>
-        <h1>종목 스크리너</h1>
+        <h1 id="main-title">종목 스크리너</h1>
         <p class="status" id="status">준비됨</p>
       </header>
 
       <div class="list-wrap">
+        <section id="angle-view" class="angle-view" hidden>
+          <div class="angle-view-head">
+            <div><h2>계산 기록</h2><p class="muted">최근 계산이 위에 표시됩니다. 기록은 이 브라우저에 저장됩니다.</p></div>
+            <span id="angle-count" class="muted"></span>
+          </div>
+          <div class="angle-history-wrap">
+            <div class="angle-history-head"><span>구분</span><span>종목명</span><span>낙폭</span><span>시간</span><span>기본기울기</span><span>직관적 각도</span><span></span></div>
+            <div id="angle-history" class="angle-history"></div>
+          </div>
+          <p id="angle-empty" class="angle-empty muted" hidden>아직 계산 기록이 없습니다. 왼쪽에서 값을 입력해 계산해 보세요.</p>
+        </section>
         <div class="sticky-head desktop-only" id="list-head"></div>
         <div id="list-body" class="list-body"></div>
         <div id="cards-body" class="cards-body"></div>
