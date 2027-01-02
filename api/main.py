@@ -56,7 +56,7 @@ from screener import (  # noqa: E402
     split_filters,
 )
 from snapshot import financials_basis_caption, load_financials  # noqa: E402
-from tv import tradingview_chart_url  # noqa: E402
+from tv import quant_terminal_url  # noqa: E402
 from ui_theme import GRADE_UI  # noqa: E402
 
 DETAIL_SECTION_ORDER: list[tuple[str, str | None]] = [
@@ -277,7 +277,7 @@ def _row_list_item(r: pd.Series) -> dict[str, Any]:
         "stock_code": code,
         "corp_name": str(r.get("corp_name", "") or ""),
         "market": _market_label(r.get("market")),
-        "tradingview": tradingview_chart_url(code),
+        "chart_url": quant_terminal_url(code, r.get("market")),
         "attractiveness": _clean_num(r.get("attractiveness")),
         "grade": str(r.get("grade", "") or ""),
         "grade_label": GRADE_UI.get(str(r.get("grade", "")), (str(r.get("grade", "")), ""))[0],
@@ -336,11 +336,11 @@ WEB_FAVORITES_LIST_COLUMNS = [
     "chart",
     "grade",
     "attractiveness",
-    "market_cap",
     "current_price",
     "fav_added_at",
     "fav_price_at_add",
     "fav_return_pct_display",
+    "fav_range",
 ]
 
 WEB_FAVORITES_LIST_LABELS = {
@@ -348,6 +348,7 @@ WEB_FAVORITES_LIST_LABELS = {
     "fav_added_at": "등록일",
     "fav_price_at_add": "등록시 가격",
     "fav_return_pct_display": "수익률",
+    "fav_range": "주가동향",
 }
 
 
@@ -687,7 +688,7 @@ def _build_detail(row: pd.Series) -> dict[str, Any]:
         "stock_code": code,
         "corp_name": name,
         "company_summary": fetch_company_summary(code),
-        "tradingview": tradingview_chart_url(code),
+        "chart_url": quant_terminal_url(code, row.get("market")),
         "current_price": (
             format_metric_value("current_price", row.get("current_price"))
             if _has(row.get("current_price"))

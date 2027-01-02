@@ -9,7 +9,7 @@ import streamlit as st
 
 from criteria import CATEGORY_LABELS, CATEGORY_WEIGHTS, score_row, specs_in_category
 from screener import format_cell, format_metric_value
-from tv import tradingview_chart_url
+from tv import quant_terminal_url
 from ui_theme import GRADE_UI
 
 DETAIL_READABLE_CSS = """
@@ -284,13 +284,13 @@ def detail_dialog(stock_code: str) -> None:
     )
 
     # 상단: 점수 + 카테고리 소점수
-    tv = escape(tradingview_chart_url(code))
+    tv = escape(quant_terminal_url(code, row.get("market")))
     st.markdown(
         f"<div style='background:#151b2b;border:1px solid #2a3348;border-radius:14px;"
         f"padding:1rem 1.15rem;margin-bottom:0.35rem;'>"
         f"<div style='font-size:1.2rem;font-weight:800;color:#f2f5fa;margin-bottom:0.4rem;'>"
         f"{escape(name)} <span style='color:#8b95a8;font-weight:500;font-size:1rem;'>{code}</span>"
-        f"<a class='ks-tv-chip' href='{tv}' target='_blank' rel='noopener noreferrer'>TradingView</a>"
+        f"<a class='ks-tv-chip' href='{tv}' target='_blank' rel='noopener noreferrer'>퀀트터미널</a>"
         f"</div>"
         f"<div style='color:#8b95a8;font-size:0.9rem;margin-bottom:0.1rem;'>통합 점수 (카테고리 가중)</div>"
         f"<div style='display:flex;align-items:center;gap:0.7rem;flex-wrap:wrap;'>"

@@ -117,9 +117,11 @@ body {
 .angle-view-head h2 { margin: 0; font-size: 1.2rem; }
 .angle-view-head p { margin: 0.35rem 0 0; font-size: 0.85rem; }
 .angle-view-head > span { white-space: nowrap; font-size: 0.85rem; }
-.angle-history-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(18, 24, 38, 0.72); }
-.angle-history-head, .angle-history-row { display: grid; grid-template-columns: 4rem minmax(8rem, 1.5fr) 5.2rem 5.2rem 6.3rem 6.3rem 6rem; align-items: center; gap: 0.55rem; min-width: 47rem; padding: 0.68rem 0.8rem; }
+.angle-history-wrap { min-width: 0; overflow-x: hidden; border: 1px solid var(--line); border-radius: 12px; background: rgba(18, 24, 38, 0.72); }
+.angle-history-head, .angle-history-row { display: grid; grid-template-columns: minmax(2.8rem, 0.65fr) minmax(0, 1.55fr) minmax(3.6rem, 0.9fr) minmax(3.4rem, 0.85fr) minmax(4.8rem, 1.15fr) minmax(4.8rem, 1.15fr) 5rem; align-items: center; gap: 0.4rem; min-width: 0; padding: 0.68rem 0.7rem; }
 .angle-history-head { color: var(--muted); font-size: 0.75rem; font-weight: 700; border-bottom: 1px solid var(--line); }
+.angle-history-head > :nth-child(3), .angle-history-head > :nth-child(4), .angle-history-head > :nth-child(5), .angle-history-head > :nth-child(6),
+.angle-history-row > :nth-child(3), .angle-history-row > :nth-child(4), .angle-history-row > :nth-child(5), .angle-history-row > :nth-child(6) { text-align: center; }
 .angle-history-row { min-height: 3.05rem; border-bottom: 1px solid rgba(42, 51, 72, 0.65); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
 .angle-history-row:last-child { border-bottom: 0; }
 .angle-history-row.starred { background: rgba(255, 229, 102, 0.11); }
@@ -127,6 +129,7 @@ body {
 .angle-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .angle-slope { font-weight: 700; }
 .angle-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; }
+.angle-history-row > span { min-width: 0; }
 .angle-dot { display: inline-block; width: 0.62rem; height: 0.62rem; border-radius: 50%; flex: 0 0 auto; }
 .angle-dot.good { background: var(--good); box-shadow: 0 0 8px rgba(61, 214, 140, 0.42); }
 .angle-dot.normal { background: #f0c94d; box-shadow: 0 0 8px rgba(240, 201, 77, 0.35); }
@@ -523,6 +526,28 @@ input:focus {
   border-bottom: 1px solid rgba(42, 51, 72, 0.55);
   font-size: 0.88rem;
 }
+.row.favorites-grid, .head-row.favorites-grid {
+  grid-template-columns:
+    1.3rem
+    minmax(0, 1.45fr)
+    minmax(0, 0.7fr)
+    minmax(0, 0.58fr)
+    minmax(0, 0.52fr)
+    minmax(0, 0.7fr)
+    minmax(0, 0.65fr)
+    minmax(0, 0.8fr)
+    minmax(0, 0.8fr)
+    minmax(0, 0.9fr)
+    minmax(0, 0.8fr)
+    minmax(0, 1.45fr);
+}
+.row.favorites-grid {
+  box-sizing: border-box;
+  height: 3.2rem;
+  min-height: 3.2rem;
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
 .head-row {
   color: var(--muted);
   font-weight: 700;
@@ -561,6 +586,14 @@ input:focus {
 .row:hover { background: rgba(23, 133, 163, 0.08); cursor: pointer; }
 .row .c-name {
   font-weight: 750;
+}
+.row [data-fav-range] {
+  min-height: 0;
+  overflow: hidden;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: pre-line;
 }
 .code { color: var(--muted); font-variant-numeric: tabular-nums; }
 .badge {
@@ -880,7 +913,8 @@ input:focus {
   border-color: rgba(242, 169, 59, 0.65);
 }
 .d-chart .ichi-cloud-svg,
-.d-chart .trend-line-svg {
+.d-chart .trend-line-svg,
+.d-chart .favorite-entry-svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -890,6 +924,23 @@ input:focus {
 }
 .d-chart .trend-line-svg {
   z-index: 3;
+}
+.d-chart .favorite-entry-svg {
+  z-index: 2;
+}
+.d-chart .favorite-entry-line {
+  stroke: #ffe566;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.d-chart .favorite-entry-label {
+  fill: #ffe566;
+  font-size: 10px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #1c2027;
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 .d-chart .trend-line {
   stroke: #ffe566;
@@ -1156,6 +1207,25 @@ input:focus {
   .desktop-only { display: none !important; }
   .list-body { display: none !important; }
   .cards-body { display: block; }
+  .angle-history-head { display: none; }
+  .angle-history-row {
+    grid-template-columns: minmax(2.6rem, 0.7fr) minmax(0, 1.4fr) minmax(3.4rem, 1fr) auto;
+    grid-template-areas: "kind name drop actions" "days slope angle actions";
+    gap: 0.45rem 0.55rem;
+    padding: 0.7rem 0.65rem;
+  }
+  .angle-history-row > :nth-child(1) { grid-area: kind; }
+  .angle-history-row > :nth-child(2) { grid-area: name; }
+  .angle-history-row > :nth-child(3) { grid-area: drop; }
+  .angle-history-row > :nth-child(4) { grid-area: days; }
+  .angle-history-row > :nth-child(5) { grid-area: slope; }
+  .angle-history-row > :nth-child(6) { grid-area: angle; }
+  .angle-history-row > :nth-child(7) { grid-area: actions; }
+  .angle-history-row > :nth-child(3)::before { content: "낙폭 "; color: var(--muted); font-size: 0.72rem; }
+  .angle-history-row > :nth-child(4)::before { content: "시간 "; color: var(--muted); font-size: 0.72rem; }
+  .angle-history-row > :nth-child(5)::before { content: "기울기 "; color: var(--muted); font-size: 0.72rem; }
+  .angle-history-row > :nth-child(6)::before { content: "각도 "; color: var(--muted); font-size: 0.72rem; }
+  .angle-row-actions { gap: 0.25rem; }
 
   .main {
     padding: 0.75rem 0.85rem calc(1.25rem + env(safe-area-inset-bottom));
@@ -1254,6 +1324,13 @@ input:focus {
   }
   .mcard-meta {
     font-size: 0.8rem;
+  }
+  .mcard-fav-range {
+    overflow: hidden;
+    font-size: 0.7rem;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .mcard-score {
     font-size: 1.12rem;

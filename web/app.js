@@ -424,7 +424,12 @@ async function toggleFav(code, opts = {}) {
   if (idx >= 0) {
     items = items.filter((i) => i.code !== c);
   } else {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Seoul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
     const price = opts.price ?? priceForFavoriteToggle(c);
     items.push({
       code: c,
@@ -434,6 +439,11 @@ async function toggleFav(code, opts = {}) {
   }
   saveFavoriteItems(items);
   scheduleFavoritesSync(items);
+  const detailModal = $("detail-modal");
+  if (detailModal?.open && padCode(detailModal.dataset.detailCode) === c) {
+    _detailEntryDate = items.find((item) => item.code === c)?.added_at || null;
+    redrawChartOverlays();
+  }
   if (state.mode === "favorites") {
     runScreen();
   } else {
@@ -1403,7 +1413,7 @@ function renderListHead(meta) {
     `<span></span>`,
     ...cols.map((c) => {
       const cls = c === "corp_name" ? "c-name" : "c-center";
-      if (c === "chart") {
+      if (c === "chart" || c === "fav_range") {
         return `<span class="${cls}">${escapeHtml(labels[c] || c)}</span>`;
       }
       const active = state.sortKey === c;
@@ -1413,7 +1423,128 @@ function renderListHead(meta) {
       )}">${escapeHtml(labels[c] || c)}${arrow}</button>`;
     }),
   ];
-  $("list-head").innerHTML = `<div class="head-row">${cells.join("")}</div>`;
+  const gridClass = state.mode === "favorites" ? " favorites-grid" : "";
+  $("list-head").innerHTML = `<div class="head-row${gridClass}">${cells.join("")}</div>`;
+}
+
+// Favorite ranges use the existing chart data, never write to favorites storage.
+const favRangeBars = new Map();
+const favRangeQueue = [];
+let favRangeActive = 0;
+
+function pumpFavRangeQueue() {
+  while (favRangeActive < 3 && favRangeQueue.length) {
+    favRangeActive += 1;
+    const { code, resolve, reject } = favRangeQueue.shift();
+    api(`/api/chart/${encodeURIComponent(code)}`)
+      .then((data) => resolve(Array.isArray(data?.bars) ? data.bars : []), reject)
+      .finally(() => {
+        favRangeActive -= 1;
+        pumpFavRangeQueue();
+      });
+  }
+}
+
+function getFavRangeBars(code) {
+  const old = favRangeBars.get(code);
+  if (old && (old.until === null || old.until > Date.now())) return old.promise;
+  const entry = { until: null, promise: null };
+  entry.promise = new Promise((resolve, reject) => {
+    favRangeQueue.push({ code, resolve, reject });
+    pumpFavRangeQueue();
+  }).then(
+    (bars) => {
+      entry.until = Date.now() + (bars.length ? 300_000 : 30_000);
+      return bars;
+    },
+    (error) => {
+      if (favRangeBars.get(code) === entry) favRangeBars.delete(code);
+      throw error;
+    }
+  );
+  favRangeBars.delete(code);
+  favRangeBars.set(code, entry);
+  for (const [key, value] of favRangeBars) {
+    if (favRangeBars.size <= 80) break;
+    if (value.until !== null) favRangeBars.delete(key);
+  }
+  return entry.promise;
+}
+
+function validFavRangeDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function summarizeFavRange(bars, added) {
+  if (!validFavRangeDate(added)) return { status: "missing" };
+  let first = null;
+  let low = Infinity;
+  let high = -Infinity;
+  for (const { date, l, h } of bars) {
+    if (!validFavRangeDate(date)) continue;
+    if (typeof l !== "number" || typeof h !== "number" ||
+        !Number.isFinite(l) || !Number.isFinite(h) || l <= 0 || h < l) continue;
+    if (first === null || date < first) first = date;
+    if (date <= added) continue;
+    low = Math.min(low, l);
+    high = Math.max(high, h);
+  }
+  if (!first) return { status: "unavailable" };
+  if (!Number.isFinite(low)) return { status: "pending" };
+  if (first > added) return { status: "incomplete" };
+  return { status: "ok", low, high };
+}
+
+const favRangePrice = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
+function formatFavRange(summary, base) {
+  if (summary.status === "missing") return "등록일 기록 없음";
+  if (summary.status === "pending") return "등록 이후 일봉 없음";
+  if (summary.status === "incomplete") return "등록일까지 시세 기록 부족";
+  if (summary.status !== "ok") return "시세를 불러오지 못함";
+  const format = (price) => {
+    const value = `${favRangePrice.format(price)}원`;
+    if (base == null || !Number.isFinite(Number(base)) || Number(base) <= 0) return value;
+    const change = Math.round((price / Number(base) - 1) * 1000) / 10;
+    return `${value} (${change > 0 ? "+" : ""}${change.toFixed(1)}%)`;
+  };
+  return `최저 ${format(summary.low)}\n최고 ${format(summary.high)}`;
+}
+
+function favRangePlaceholder(r, mobile = false) {
+  const cls = mobile ? "mcard-meta mcard-fav-range" : "c-center code fav-range";
+  const tag = mobile ? "p" : "span";
+  const status = validFavRangeDate(r.fav_added_at) ? "불러오는 중…" : "등록일 기록 없음";
+  return `<${tag} class="${cls}" data-fav-range="${escapeHtml(padCode(r.stock_code))}"` +
+    ` data-fav-range-mobile="${mobile ? "1" : "0"}"` +
+    ` title="즐겨찾기 등록 다음 거래일부터 일봉의 장중 저가·고가로 집계">` +
+    `${mobile ? "주가동향\n" : ""}${status}</${tag}>`;
+}
+
+function refreshFavRanges(rows, body, cards) {
+  const byCode = new Map();
+  for (const node of [...body.querySelectorAll("[data-fav-range]"), ...cards.querySelectorAll("[data-fav-range]")]) {
+    const code = node.dataset.favRange;
+    if (!byCode.has(code)) byCode.set(code, []);
+    byCode.get(code).push(node);
+  }
+  for (const row of rows) {
+    const code = padCode(row.stock_code);
+    const added = row.fav_added_at;
+    const nodes = byCode.get(code);
+    if (!nodes?.length || !/^\d{6}$/.test(code) || !validFavRangeDate(added)) continue;
+    const update = (summary) => {
+      const label = formatFavRange(summary, row.fav_price_at_add_num);
+      for (const node of nodes) {
+        if (!node.isConnected) continue;
+        node.textContent = node.dataset.favRangeMobile === "1" ? `주가동향\n${label}` : label;
+      }
+    };
+    getFavRangeBars(code)
+      .then((bars) => update(summarizeFavRange(bars, added)))
+      .catch(() => update({ status: "unavailable" }));
+  }
 }
 
 function renderCell(r, c) {
@@ -1431,8 +1562,8 @@ function renderCell(r, c) {
   }
   if (c === "chart") {
     return `<span class="c-center"><a class="chart-btn" href="${escapeHtml(
-      r.tradingview
-    )}" target="_blank" rel="noopener" data-chart>차트</a></span>`;
+      r.chart_url
+    )}" target="_blank" rel="noopener" title="퀀트터미널에서 차트 열기" data-chart>차트</a></span>`;
   }
   if (c === "current_price") {
     return `<span class="c-center quote-cell" data-col="current_price" data-code="${escapeHtml(
@@ -1444,6 +1575,7 @@ function renderCell(r, c) {
       r.stock_code
     )}">${escapeHtml(String(r.fav_return_pct_display ?? "-"))}</span>`;
   }
+  if (c === "fav_range") return favRangePlaceholder(r);
   return `<span class="c-center">${escapeHtml(String(colVal(r, c)))}</span>`;
 }
 
@@ -1467,7 +1599,8 @@ function renderList(rows, opts = {}) {
       const on = isFav(r.stock_code);
       const fav = on ? "★" : "☆";
       const cells = cols.map((c) => renderCell(r, c)).join("");
-      return `<div class="row" data-code="${escapeHtml(r.stock_code)}" data-detail="${escapeHtml(r.stock_code)}" data-name="${escapeHtml(r.corp_name)}" role="button" tabindex="0">
+      const gridClass = state.mode === "favorites" ? " favorites-grid" : "";
+      return `<div class="row${gridClass}" data-code="${escapeHtml(r.stock_code)}" data-detail="${escapeHtml(r.stock_code)}" data-name="${escapeHtml(r.corp_name)}" role="button" tabindex="0">
         <button type="button" class="btn star${on ? " on" : ""}" data-fav="${escapeHtml(r.stock_code)}" title="즐겨찾기">${fav}</button>
         ${cells}
       </div>`;
@@ -1493,6 +1626,7 @@ function renderList(rows, opts = {}) {
             </div>
             <p class="mcard-meta">${escapeHtml(r.stock_code)} · ${escapeHtml(r.market)}</p>
             ${favLine}
+            ${state.mode === "favorites" ? favRangePlaceholder(r, true) : ""}
           </div>
           <div class="mcard-side">
             <div class="mcard-score">${escapeHtml(String(r.attractiveness ?? "-"))}<span>점</span></div>
@@ -1502,6 +1636,7 @@ function renderList(rows, opts = {}) {
       </div>`;
     })
     .join("");
+  if (state.mode === "favorites") refreshFavRanges(state.rows, body, cards);
   if (refreshQuotes && state.rows.length) refreshVisibleQuotes(state.rows);
 }
 
@@ -1521,6 +1656,7 @@ let _detailChartApi = null;
 let _detailCandleSeries = null;
 let _detailIchi = null;
 let _detailBars = null;
+let _detailEntryDate = null;
 let _detailTf = "M";
 let _detailChartRo = null;
 let _detailCloudUnsub = null;
@@ -1553,6 +1689,7 @@ function clearDetailChart() {
   _detailCandleSeries = null;
   _detailIchi = null;
   _detailBars = null;
+  _detailEntryDate = null;
   _detailTf = "M";
   _trendMode = false;
   _trendDraft = null;
@@ -1859,7 +1996,45 @@ function redrawChartOverlays(host) {
   if (!host) host = document.getElementById("detail-chart");
   if (!host) return;
   renderIchimokuCloud(host, _detailIchi?.cloud || []);
+  renderFavoriteEntryDate(host);
   renderTrendLines(host);
+}
+
+function renderFavoriteEntryDate(host) {
+  const svg = ensureOverlaySvg(host, "favorite-entry-svg");
+  svg.innerHTML = "";
+  if (!_detailEntryDate || !_detailBars?.length || !_detailChartApi) return;
+  if (_detailEntryDate < _detailBars[0].date) return;
+  const entryBar = _detailBars.find((bar) => bar.date >= _detailEntryDate);
+  if (!entryBar) return;
+  let markerTime = entryBar.date;
+  if (_detailTf === "M") markerTime = `${entryBar.date.slice(0, 7)}-01`;
+  if (_detailTf === "W") {
+    const [y, m, d] = entryBar.date.split("-").map(Number);
+    const monday = new Date(Date.UTC(y, m - 1, d));
+    const weekday = monday.getUTCDay();
+    monday.setUTCDate(monday.getUTCDate() + (weekday === 0 ? -6 : 1 - weekday));
+    markerTime = monday.toISOString().slice(0, 10);
+  }
+  const x = _detailChartApi.timeScale().timeToCoordinate(markerTime);
+  const height = host.clientHeight;
+  if (x == null || !Number.isFinite(x) || !height) return;
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  line.setAttribute("x1", x);
+  line.setAttribute("x2", x);
+  line.setAttribute("y1", "0");
+  line.setAttribute("y2", height);
+  line.setAttribute("class", "favorite-entry-line");
+  svg.appendChild(line);
+  const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  label.setAttribute("x", Math.min(Math.max(x + 5, 5), Math.max(5, host.clientWidth - 78)));
+  label.setAttribute("y", "16");
+  label.setAttribute("class", "favorite-entry-label");
+  label.textContent = `관심등록일 ${_detailEntryDate}`;
+  const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+  title.textContent = `관심등록일: ${_detailEntryDate}`;
+  label.appendChild(title);
+  svg.appendChild(label);
 }
 
 function onDetailChartClick(param) {
@@ -2060,6 +2235,12 @@ async function openDetail(code) {
       d.current_price_num != null && Number.isFinite(Number(d.current_price_num))
         ? String(d.current_price_num)
         : "";
+    const detailCode = padCode(d.stock_code || code);
+    const favorite = loadFavoriteItems().find((item) => item.code === detailCode);
+    const listRow = state.rows.find((row) => padCode(row.stock_code) === detailCode);
+    const listAdded = listRow?.fav_added_at;
+    _detailEntryDate = favorite?.added_at ||
+      (validFavRangeDate(listAdded) && isFav(detailCode) ? listAdded : null);
     const chips = (d.category_chips || [])
       .map((c) => {
         const score = c.score == null || !Number.isFinite(Number(c.score)) ? null : Number(c.score);
@@ -2116,7 +2297,7 @@ async function openDetail(code) {
         )}" title="즐겨찾기">${isFav(d.stock_code) ? "★" : "☆"}</button>
         <span class="code">${escapeHtml(d.stock_code)}</span>
         ${gradeBadge(d.grade, d.grade_label)}
-        <a class="d-tv-btn" href="${escapeHtml(d.tradingview)}" target="_blank" rel="noopener">TradingView</a>
+        <a class="d-tv-btn" href="${escapeHtml(d.chart_url)}" target="_blank" rel="noopener">퀀트터미널</a>
       </div>
       <div class="d-score-block">
         <div class="d-score-label">통합 점수 (카테고리 가중)</div>
@@ -2298,12 +2479,31 @@ function wireEvents() {
     $("angle-picked").textContent = "";
     $("angle-suggest").hidden = true;
     $("angle-suggest").innerHTML = "";
+    angleSuggestIndex = -1;
     state.angleStock = null;
   }));
   let angleSuggestTimer = null;
+  let angleSuggestIndex = -1;
+  const angleSuggestItems = () => [...$("angle-suggest").querySelectorAll("li[data-code]")];
+  const setAngleSuggestActive = (index) => {
+    const items = angleSuggestItems();
+    if (!items.length) { angleSuggestIndex = -1; return; }
+    angleSuggestIndex = ((index % items.length) + items.length) % items.length;
+    items.forEach((item, i) => item.classList.toggle("active", i === angleSuggestIndex));
+    items[angleSuggestIndex].scrollIntoView({ block: "nearest" });
+  };
+  const pickAngleSuggest = (li) => {
+    if (!li) return;
+    state.angleStock = { code: li.dataset.code, label: li.dataset.label };
+    $("angle-name").value = li.dataset.label;
+    $("angle-picked").textContent = `선택: ${li.dataset.label}`;
+    $("angle-suggest").hidden = true;
+    angleSuggestIndex = -1;
+  };
   $("angle-name").addEventListener("input", () => {
     state.angleStock = null;
     $("angle-picked").textContent = "";
+    angleSuggestIndex = -1;
     const q = $("angle-name").value.trim();
     const isStock = document.querySelector('input[name="angle-type"]:checked').value === "stock";
     clearTimeout(angleSuggestTimer);
@@ -2314,16 +2514,35 @@ function wireEvents() {
         const box = $("angle-suggest");
         box.innerHTML = (data.items || []).map((it) => `<li data-code="${escapeHtml(it.stock_code)}" data-label="${escapeHtml(it.label)}">${escapeHtml(it.label)} · ${escapeHtml(it.market)}</li>`).join("");
         box.hidden = !box.innerHTML;
+        angleSuggestIndex = -1;
       } catch (_) { $("angle-suggest").hidden = true; }
     }, 180);
+  });
+  $("angle-name").addEventListener("keydown", (e) => {
+    const box = $("angle-suggest");
+    const open = !box.hidden && angleSuggestItems().length > 0;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!open) return;
+      e.preventDefault();
+      setAngleSuggestActive(angleSuggestIndex < 0 ? 0 : angleSuggestIndex + (e.key === "ArrowDown" ? 1 : -1));
+    } else if (e.key === "Enter" && open) {
+      e.preventDefault();
+      pickAngleSuggest(angleSuggestItems()[angleSuggestIndex] || angleSuggestItems()[0]);
+    } else if (e.key === "Escape") {
+      box.hidden = true;
+      angleSuggestIndex = -1;
+    }
   });
   $("angle-suggest").addEventListener("click", (e) => {
     const li = e.target.closest("li[data-code]");
     if (!li) return;
-    state.angleStock = { code: li.dataset.code, label: li.dataset.label };
-    $("angle-name").value = li.dataset.label;
-    $("angle-picked").textContent = `선택: ${li.dataset.label}`;
-    $("angle-suggest").hidden = true;
+    pickAngleSuggest(li);
+  });
+  $("angle-suggest").addEventListener("mousemove", (e) => {
+    const li = e.target.closest("li[data-code]");
+    if (!li) return;
+    const index = angleSuggestItems().indexOf(li);
+    if (index >= 0 && index !== angleSuggestIndex) setAngleSuggestActive(index);
   });
   $("angle-history").addEventListener("click", (e) => {
     const star = e.target.closest("[data-angle-star]");

@@ -57,7 +57,7 @@ from snapshot import (  # noqa: E402
     financials_meta,
     load_financials,
 )
-from tv import tradingview_chart_url  # noqa: E402
+from tv import quant_terminal_url  # noqa: E402
 from ui_theme import grade_badge_html, inject_list_detail_css  # noqa: E402
 
 st.set_page_config(
@@ -869,7 +869,7 @@ if should_query or (not fav_mode and "last_result" in st.session_state):
                                 ):
                                     toggle_favorite(st, code)
                                     st.rerun()
-                            tv = escape(tradingview_chart_url(code))
+                            tv = escape(quant_terminal_url(code, r.get("market")))
                             name = escape(str(r["corp_name"]))
                             n1.markdown(
                                 _cell(
@@ -923,7 +923,7 @@ if should_query or (not fav_mode and "last_result" in st.session_state):
                 op_txt = escape(format_cell(r, "operating_margin"))
                 rev_txt = escape(format_cell(r, "revenue_growth"))
                 name = escape(str(r.get("corp_name", "") or ""))
-                tv = escape(tradingview_chart_url(code))
+                tv = escape(quant_terminal_url(code, r.get("market")))
 
                 with st.container(border=True):
                     star_c, head_l, head_r = st.columns(
